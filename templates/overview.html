@@ -1,0 +1,508 @@
+{% extends "base.html" %}
+{% block title %}Parking Overview | SmartPark{% endblock %}
+{% block page_title %}Parking Overview{% endblock %}
+
+{% block topbar_actions %}
+  <span class="text-secondary small d-none d-md-inline-flex align-items-center gap-1">
+    <i data-lucide="clock" style="width: 14px; height: 14px;"></i>
+    Updated: {{ refreshed_at }}
+  </span>
+  <a href="{{ url_for('main.overview', zone_id=selected_zone_id, slot_type=selected_slot_type, start_at=start_at, end_at=end_at) }}"
+     class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+    <i data-lucide="refresh-cw" style="width: 14px; height: 14px;"></i>
+    <span>Refresh</span>
+  </a>
+  <a href="{{ url_for('main.reserve') }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-semibold">
+    <i data-lucide="plus" style="width: 14px; height: 14px;"></i>
+    <span>Reserve a Slot</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+  <!-- Active Parking Company Banner / Switcher -->
+  <div class="saas-card px-4 py-3 mb-3 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 bg-white">
+    <div class="d-flex align-items-center gap-2">
+      <i data-lucide="building-2" style="width: 18px; height: 18px;" class="text-primary"></i>
+      {% if selected_facility %}
+        <div>
+          <span class="small text-secondary">Selected Company:</span>
+          <strong class="ms-1">{{ selected_facility.name }}</strong>
+          <span class="badge bg-primary-subtle text-primary ms-1">{{ selected_facility.hourly_rate }}</span>
+          <span class="small text-secondary d-none d-sm-inline ms-2">{{ selected_facility.address }}</span>
+        </div>
+      {% else %}
+        <div>
+          <span class="small text-secondary">Viewing:</span>
+          <strong class="ms-1">All Nearby Parking Facilities</strong>
+        </div>
+      {% endif %}
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <a href="{{ url_for('main.parking_map') }}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
+        <i data-lucide="map" style="width: 14px; height: 14px;"></i>
+        <span>Switch Company on Map</span>
+      </a>
+      {% if selected_facility %}
+        <a href="{{ url_for('main.select_all_facilities') }}" class="btn btn-outline-secondary btn-sm">Show All</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- A. Dashboard Header -->
+  <div class="saas-card p-4 mb-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+      <div>
+        <div class="text-primary fw-semibold small mb-1">Welcome back, {{ current_user.name }}</div>
+        <h1 class="h4 fw-bold mb-1">Parking Overview</h1>
+        <p class="text-secondary small mb-0">Monitor parking availability and manage reservations.</p>
+      </div>
+      <div class="d-flex flex-column align-items-md-end gap-1 text-secondary small">
+        <div class="d-flex align-items-center gap-1 fw-medium text-dark">
+          <i data-lucide="calendar" style="width: 15px; height: 15px;" class="text-primary"></i>
+          <span>{{ current_date }}</span>
+        </div>
+        <div>Last updated: {{ refreshed_at }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B. Statistics Section (5 KPI Cards) -->
+  {% set total_slots = counts.total if counts.total > 0 else 1 %}
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <div class="kpi-label">Total Parking Slots</div>
+            <div class="kpi-value">{{ counts.total }}</div>
+          </div>
+          <div class="kpi-icon-box bg-primary-subtle text-primary">
+            <i data-lucide="layout-grid" style="width: 20px; height: 20px;"></i>
+          </div>
+        </div>
+        <div>
+          <div class="kpi-sub mb-2">Across {{ zones|length }} parking zones</div>
+          <div class="mini-progress"><div class="mini-progress-bar bg-primary" style="width: 100%;"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <div class="kpi-label">Available Slots</div>
+            <div class="kpi-value text-success">{{ counts.available }}</div>
+          </div>
+          <div class="kpi-icon-box" style="background: #DCFCE7; color: #15803D;">
+            <i data-lucide="check-circle-2" style="width: 20px; height: 20px;"></i>
+          </div>
+        </div>
+        <div>
+          <div class="kpi-sub mb-2">{{ ((counts.available / total_slots) * 100)|round|int }}% of total capacity</div>
+          <div class="mini-progress"><div class="mini-progress-bar bg-success" style="width: {{ ((counts.available / total_slots) * 100)|round|int }}%;"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <div class="kpi-label">Reserved Slots</div>
+            <div class="kpi-value" style="color: #C2410C;">{{ counts.reserved }}</div>
+          </div>
+          <div class="kpi-icon-box" style="background: #FFEDD5; color: #C2410C;">
+            <i data-lucide="clock" style="width: 20px; height: 20px;"></i>
+          </div>
+        </div>
+        <div>
+          <div class="kpi-sub mb-2">{{ ((counts.reserved / total_slots) * 100)|round|int }}% booked for window</div>
+          <div class="mini-progress"><div class="mini-progress-bar" style="background: #EA580C; width: {{ ((counts.reserved / total_slots) * 100)|round|int }}%;"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-6 col-md-6 col-xl">
+      <div class="kpi-card">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <div class="kpi-label">Currently Occupied</div>
+            <div class="kpi-value text-danger">{{ counts.occupied }}</div>
+          </div>
+          <div class="kpi-icon-box" style="background: #FEE2E2; color: #B91C1C;">
+            <i data-lucide="car" style="width: 20px; height: 20px;"></i>
+          </div>
+        </div>
+        <div>
+          <div class="kpi-sub mb-2">{{ ((counts.occupied / total_slots) * 100)|round|int }}% active visits</div>
+          <div class="mini-progress"><div class="mini-progress-bar bg-danger" style="width: {{ ((counts.occupied / total_slots) * 100)|round|int }}%;"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-xl">
+      <div class="kpi-card">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <div class="kpi-label">Inactive Slots</div>
+            <div class="kpi-value text-secondary">{{ counts.inactive }}</div>
+          </div>
+          <div class="kpi-icon-box" style="background: #E5E7EB; color: #4B5563;">
+            <i data-lucide="ban" style="width: 20px; height: 20px;"></i>
+          </div>
+        </div>
+        <div>
+          <div class="kpi-sub mb-2">Disabled by attendant</div>
+          <div class="mini-progress"><div class="mini-progress-bar bg-secondary" style="width: {{ ((counts.inactive / total_slots) * 100)|round|int }}%;"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Filters Section -->
+  <div class="saas-card p-3 p-md-4 mb-4">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <div class="d-flex align-items-center gap-2">
+        <i data-lucide="sliders-horizontal" style="width: 16px; height: 16px;" class="text-primary"></i>
+        <h2 class="h6 fw-bold mb-0">Filter Availability</h2>
+        {% if filters_active %}
+          <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Filters Active</span>
+        {% endif %}
+      </div>
+      {% if start_at and end_at %}
+        <span class="small text-secondary">Checking window: <strong>{{ start_at.replace('T', ' ') }}</strong> &rarr; <strong>{{ end_at.replace('T', ' ') }}</strong></span>
+      {% endif %}
+    </div>
+
+    <form method="GET" action="{{ url_for('main.overview') }}" class="row g-2 align-items-end">
+      <div class="col-12 col-md-6 col-lg-3">
+        <label for="zone_id" class="form-label small fw-semibold text-secondary mb-1">Parking Zone</label>
+        <select name="zone_id" id="zone_id" class="form-select form-select-sm">
+          <option value="">All Zones</option>
+          {% for z in zones %}
+            <option value="{{ z.id }}" {% if selected_zone_id == z.id %}selected{% endif %}>{{ z.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-6 col-lg-2">
+        <label for="slot_type" class="form-label small fw-semibold text-secondary mb-1">Slot Category</label>
+        <select name="slot_type" id="slot_type" class="form-select form-select-sm">
+          <option value="">All Categories</option>
+          {% for t in slot_types %}
+            <option value="{{ t }}" {% if selected_slot_type == t %}selected{% endif %}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-6 col-lg-2">
+        <label for="start_at" class="form-label small fw-semibold text-secondary mb-1">Start Date &amp; Time</label>
+        <input type="datetime-local" name="start_at" id="start_at" value="{{ start_at }}" class="form-control form-control-sm" />
+      </div>
+      <div class="col-12 col-md-6 col-lg-2">
+        <label for="end_at" class="form-label small fw-semibold text-secondary mb-1">End Date &amp; Time</label>
+        <input type="datetime-local" name="end_at" id="end_at" value="{{ end_at }}" class="form-control form-control-sm" />
+      </div>
+      <div class="col-12 col-lg-3 d-flex gap-2">
+        <button type="submit" class="btn btn-primary btn-sm flex-grow-1 fw-semibold">Apply Filters</button>
+        <a href="{{ url_for('main.overview') }}" class="btn btn-outline-secondary btn-sm">Reset Filters</a>
+      </div>
+    </form>
+  </div>
+
+  <!-- Main Content Grid: Zones + Assistant -->
+  <div class="row g-4 mb-4">
+    <!-- C & D. Parking Zones & Slot Cards -->
+    <div class="col-lg-8">
+      <div class="saas-card px-3 py-2 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span class="small fw-semibold text-secondary">Status Legend:</span>
+        <div class="d-flex flex-wrap gap-3 small">
+          <span class="d-inline-flex align-items-center gap-1"><span class="legend-dot" style="background: #16A34A;"></span> Available</span>
+          <span class="d-inline-flex align-items-center gap-1"><span class="legend-dot" style="background: #EA580C;"></span> Reserved</span>
+          <span class="d-inline-flex align-items-center gap-1"><span class="legend-dot" style="background: #DC2626;"></span> Occupied</span>
+          <span class="d-inline-flex align-items-center gap-1"><span class="legend-dot" style="background: #6B7280;"></span> Inactive</span>
+        </div>
+      </div>
+
+      {% for item in filtered_zones %}
+        {% set zc = item.counts %}
+        {% set z_total = zc.total if zc.total > 0 else 1 %}
+        {% set avail_pct = ((zc.available / z_total) * 100)|round|int %}
+        <div class="saas-card p-4 mb-4">
+          <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+            <div>
+              <h2 class="h6 fw-bold text-uppercase mb-1 d-flex align-items-center gap-2">
+                <i data-lucide="map-pin" style="width: 16px; height: 16px;" class="text-primary"></i>
+                <span>{{ item.zone.label }}</span>
+              </h2>
+              <div class="small text-secondary">
+                Total: <strong>{{ zc.total }}</strong> &middot;
+                <span class="text-success fw-semibold">{{ zc.available }} Available</span> &middot;
+                <span style="color: #C2410C;">{{ zc.reserved }} Reserved</span> &middot;
+                <span class="text-danger">{{ zc.occupied }} Occupied</span> &middot;
+                <span>{{ zc.inactive }} Inactive</span>
+              </div>
+            </div>
+            <div style="min-width: 150px;">
+              <div class="d-flex justify-content-between small mb-1">
+                <span class="text-secondary">Availability</span>
+                <span class="fw-semibold">{{ avail_pct }}%</span>
+              </div>
+              <div class="mini-progress">
+                <div class="mini-progress-bar bg-success" style="width: {{ avail_pct }}%;"></div>
+              </div>
+            </div>
+          </div>
+
+          {% if item.slots %}
+            <div class="slot-grid">
+              {% for slot in item.slots %}
+                {% set st = slot_statuses[slot.id] %}
+                {% if st == 'available' %}
+                  <a href="{{ url_for('main.reserve', slot_id=slot.id) }}"
+                     class="slot-card slot-available"
+                     data-bs-toggle="tooltip"
+                     title="Click to reserve slot {{ slot.label }}">
+                    <div class="d-flex justify-content-between align-items-start">
+                      <span class="fw-bold fs-5">{{ slot.label }}</span>
+                      <i data-lucide="check-circle-2" style="width: 18px; height: 18px;"></i>
+                    </div>
+                    <div>
+                      <div class="small fw-semibold">{{ slot.type }}</div>
+                      <div class="d-flex justify-content-between align-items-center mt-1">
+                        <span class="small fw-medium">Available</span>
+                        <span class="small fw-semibold">Book &rarr;</span>
+                      </div>
+                    </div>
+                  </a>
+                {% else %}
+                  <button type="button"
+                          class="slot-card slot-{{ st }} slot-info-trigger"
+                          data-slot-label="{{ slot.label }}"
+                          data-slot-zone="{{ item.zone.label }}"
+                          data-slot-type="{{ slot.type }}"
+                          data-slot-status="{{ st|capitalize }}"
+                          data-slot-info="{{ slot_status_info[slot.id] }}">
+                    <div class="d-flex justify-content-between align-items-start w-100">
+                      <span class="fw-bold fs-5">{{ slot.label }}</span>
+                      {% if st == 'occupied' %}
+                        <i data-lucide="car" style="width: 18px; height: 18px;"></i>
+                      {% elif st == 'reserved' %}
+                        <i data-lucide="clock" style="width: 18px; height: 18px;"></i>
+                      {% else %}
+                        <i data-lucide="ban" style="width: 18px; height: 18px;"></i>
+                      {% endif %}
+                    </div>
+                    <div class="w-100">
+                      <div class="small fw-semibold">{{ slot.type }}</div>
+                      <div class="d-flex justify-content-between align-items-center mt-1">
+                        <span class="small text-capitalize fw-medium">{{ st }}</span>
+                        <span class="small opacity-75">Details</span>
+                      </div>
+                    </div>
+                  </button>
+                {% endif %}
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="text-center py-4 text-secondary small">No slots match the selected category in this zone.</div>
+          {% endif %}
+        </div>
+      {% else %}
+        <div class="saas-card p-5 text-center text-secondary">
+          No parking zones or slots match your current filters.
+        </div>
+      {% endfor %}
+    </div>
+
+    <!-- 7. Parking Support Assistant -->
+    <div class="col-lg-4">
+      <div class="assistant-panel sticky-lg-top" style="top: 84px;">
+        <div class="assistant-header">
+          <div class="d-flex align-items-center gap-2 mb-1">
+            <div class="kpi-icon-box bg-primary text-white" style="width: 34px; height: 34px;">
+              <i data-lucide="bot" style="width: 18px; height: 18px;"></i>
+            </div>
+            <div>
+              <h2 class="h6 fw-bold mb-0">Parking Support Assistant</h2>
+              <div class="text-secondary" style="font-size: 0.75rem;">Live database availability helper</div>
+            </div>
+          </div>
+          <div class="mt-2">
+            <span class="badge bg-white text-primary border border-primary-subtle">
+              Demo Parking Assistant – Rule-Based, Not AI Powered.
+            </span>
+          </div>
+        </div>
+
+        <div class="p-3 p-md-4">
+          <div class="small fw-semibold text-secondary mb-2">Quick Questions</div>
+          <div class="d-flex flex-column gap-2 mb-3">
+            <button type="button" class="btn btn-outline-primary btn-sm text-start"
+                    data-assistant-chip="Which zone has the most available slots?">
+              Which zone has the most available slots?
+            </button>
+            <button type="button" class="btn btn-outline-primary btn-sm text-start"
+                    data-assistant-chip="Which parking slot types are available?">
+              Which parking slot types are available?
+            </button>
+            <button type="button" class="btn btn-outline-primary btn-sm text-start"
+                    data-assistant-chip="What are the booking rules?">
+              What are the booking rules?
+            </button>
+          </div>
+
+          <form id="assistantForm" class="input-group input-group-sm mb-3">
+            <input type="text" id="assistantQuery" class="form-control" placeholder="Ask about zones, types, rules..." />
+            <button class="btn btn-primary px-3 fw-semibold" type="submit">Send</button>
+          </form>
+
+          <div id="assistantReply" class="assistant-bubble text-secondary">
+            Select a quick question above or type a query to inspect live database availability.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Parking Analytics and Visualization (3 Real-Data Charts) -->
+  <div class="saas-card p-4">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <div>
+        <h2 class="h6 fw-bold mb-0">Parking Analytics</h2>
+        <div class="small text-secondary">Live distribution computed from database records</div>
+      </div>
+    </div>
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <div class="border rounded-3 p-3 h-100">
+          <h3 class="small fw-bold text-secondary text-uppercase mb-3">1. Parking Availability by Zone</h3>
+          <canvas id="zoneChart" height="210"></canvas>
+        </div>
+      </div>
+      <div class="col-md-6 col-lg-4">
+        <div class="border rounded-3 p-3 h-100">
+          <h3 class="small fw-bold text-secondary text-uppercase mb-3">2. Slot Distribution by Category</h3>
+          <canvas id="categoryChart" height="210"></canvas>
+        </div>
+      </div>
+      <div class="col-md-6 col-lg-3">
+        <div class="border rounded-3 p-3 h-100">
+          <h3 class="small fw-bold text-secondary text-uppercase mb-3">3. Parking Status Distribution</h3>
+          <canvas id="statusChart" height="210"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slot Status Info Modal (for Reserved / Occupied / Inactive slots) -->
+  <div class="modal fade" id="slotInfoModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow">
+        <div class="modal-header">
+          <h5 class="modal-title h6 fw-bold">Slot <span id="modalSlotLabel"></span> Status</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2"><span class="text-secondary small">Zone:</span> <strong id="modalSlotZone"></strong></div>
+          <div class="mb-2"><span class="text-secondary small">Category:</span> <strong id="modalSlotType"></strong></div>
+          <div class="mb-3"><span class="text-secondary small">Current Status:</span> <span class="badge bg-secondary" id="modalSlotStatus"></span></div>
+          <div class="p-3 bg-light rounded-3 border small" id="modalSlotInfo"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  // Slot info modal for non-available slots
+  const slotInfoModalEl = document.getElementById("slotInfoModal");
+  if (slotInfoModalEl) {
+    const modal = new bootstrap.Modal(slotInfoModalEl);
+    document.querySelectorAll(".slot-info-trigger").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("modalSlotLabel").textContent = btn.dataset.slotLabel;
+        document.getElementById("modalSlotZone").textContent = btn.dataset.slotZone;
+        document.getElementById("modalSlotType").textContent = btn.dataset.slotType;
+        document.getElementById("modalSlotStatus").textContent = btn.dataset.slotStatus;
+        document.getElementById("modalSlotInfo").textContent = btn.dataset.slotInfo;
+        modal.show();
+      });
+    });
+  }
+
+  // 1. Parking Availability by Zone
+  const zoneData = {{ zone_chart_data | tojson }};
+  const zoneLabels = Object.keys(zoneData);
+  const zoneCtx = document.getElementById("zoneChart");
+  if (zoneCtx && zoneLabels.length > 0) {
+    new Chart(zoneCtx, {
+      type: "bar",
+      data: {
+        labels: zoneLabels.map(l => l.split(" - ")[0]),
+        datasets: [
+          { label: "Available", data: zoneLabels.map(l => zoneData[l].available), backgroundColor: "#16A34A" },
+          { label: "Reserved", data: zoneLabels.map(l => zoneData[l].reserved), backgroundColor: "#EA580C" },
+          { label: "Occupied", data: zoneLabels.map(l => zoneData[l].occupied), backgroundColor: "#DC2626" },
+          { label: "Inactive", data: zoneLabels.map(l => zoneData[l].inactive), backgroundColor: "#9CA3AF" }
+        ]
+      },
+      options: {
+        responsive: true,
+        scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1 } } },
+        plugins: { legend: { position: "bottom" } }
+      }
+    });
+  }
+
+  // 2. Slot Distribution by Category
+  const catData = {{ category_chart_data | tojson }};
+  const catCtx = document.getElementById("categoryChart");
+  if (catCtx) {
+    new Chart(catCtx, {
+      type: "bar",
+      data: {
+        labels: Object.keys(catData),
+        datasets: [{
+          label: "Slots",
+          data: Object.values(catData),
+          backgroundColor: ["#14213D", "#2563EB", "#0D9488", "#F59E0B"],
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+        plugins: { legend: { display: false } }
+      }
+    });
+  }
+
+  // 3. Parking Status Distribution
+  const statusCounts = {{ counts | tojson }};
+  const statusCtx = document.getElementById("statusChart");
+  if (statusCtx) {
+    new Chart(statusCtx, {
+      type: "doughnut",
+      data: {
+        labels: ["Available", "Reserved", "Occupied", "Inactive"],
+        datasets: [{
+          data: [statusCounts.available, statusCounts.reserved, statusCounts.occupied, statusCounts.inactive],
+          backgroundColor: ["#16A34A", "#EA580C", "#DC2626", "#9CA3AF"],
+          borderWidth: 2,
+          borderColor: "#FFFFFF"
+        }]
+      },
+      options: {
+        responsive: true,
+        cutout: "62%",
+        plugins: { legend: { position: "bottom" } }
+      }
+    });
+  }
+</script>
+{% endblock %}

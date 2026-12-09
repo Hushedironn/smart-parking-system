@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block title %}Nearby Parking Map | SmartPark{% endblock %}
+{% block page_title %}Nearby Parking Companies{% endblock %}
+
+{% block head_extra %}
+  {% if not google_maps_api_key %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  {% endif %}
+{% endblock %}
+
+{% block topbar_actions %}
+  <button type="button" id="locateMeBtn" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
+    <i data-lucide="crosshair" style="width: 14px; height: 14px;"></i>
+    <span>Use My Location</span>
+  </button>
+  <a href="{{ url_for('main.select_all_facilities') }}" class="btn btn-outline-secondary btn-sm">
+    View All Facilities
+  </a>
+{% endblock %}
+
+{% block content %}
+  <!-- Header & Search Controls -->
+  <div class="saas-card p-4 mb-4">
+    <div class="row g-3 align-items-center">
+      <div class="col-lg-6">
+        <h1 class="h5 fw-bold mb-1">Find Nearby Parking Companies</h1>
+        <p class="text-secondary small mb-0">
+          Choose any parking company on the map to inspect its live zones, slot availability, analytics, and reserve a spot.
+        </p>
+      </div>
+      <div class="col-md-6 col-lg-3">
+        <input type="search" id="companySearch" class="form-control form-control-sm" placeholder="Search company or location..." />
+      </div>
+      <div class="col-md-6 col-lg-3">
+        <select id="categoryFilter" class="form-select form-select-sm">
+          <option value="">All Slot Categories</option>
+          <option value="Regular">Regular</option>
+          <option value="Two-Wheeler">Two-Wheeler</option>
+          <option value="Accessible">Accessible</option>
+          <option value="EV Charging">EV Charging</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <!-- Interactive Map -->
+    <div class="col-lg-7">
+      <div class="saas-card overflow-hidden h-100 d-flex flex-column">
+        <div class="saas-card-header">
+          <div class="d-flex align-items-center gap-2">
+            <i data-lucide="map" style="width: 16px; height: 16px;" class="text-primary"></i>
+            <span class="fw-bold small">Interactive Parking Map</span>
+          </div>
+          <span class="badge bg-light text-secondary border" style="font-size: 0.72rem;">
+            {% if google_maps_api_key %}Google Maps Live{% else %}Interactive Map (Google Maps links enabled){% endif %}
+          </span>
+        </div>
+        <div id="parkingMap" style="height: 540px; width: 100%; background: #E2E8F0;"></div>
+      </div>
+    </div>
+
+    <!-- Nearby Companies List -->
+    <div class="col-lg-5">
+      <div class="d-flex flex-column gap-3" style="max-height: 600px; overflow-y: auto;" id="companyList">
+        {% for f in facilities %}
+          <div class="saas-card p-3 company-card {% if selected_facility_id == f.id %}border-primary border-2{% endif %}"
+               data-id="{{ f.id }}"
+               data-lat="{{ f.latitude }}"
+               data-lng="{{ f.longitude }}"
+               data-search="{{ f.name|lower }} {{ f.company|lower }} {{ f.address|lower }}"
+               data-types="{{ f.available_types|join(',') }}">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+              <div>
+                <div class="fw-bold">{{ f.name }}</div>
+                <div class="small text-primary fw-medium">{{ f.company }}</div>
+                <div class="small text-secondary">{{ f.address }}</div>
+              </div>
+              <div class="text-end flex-shrink-0">
+                <span class="badge bg-dark-subtle text-dark">{{ f.hourly_rate }}</span>
+                <div class="small text-secondary mt-1 distance-label" style="font-size: 0.74rem;"></div>
+              </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mb-2">
+              <span class="status-pill pill-available">{{ f.counts.available }} Available</span>
+              <span class="status-pill pill-reserved">{{ f.counts.reserved }} Reserved</span>
+              <span class="status-pill pill-occupied">{{ f.counts.occupied }} Occupied</span>
+              <span class="badge bg-light text-secondary border">{{ f.zones_count }} Zones &middot; {{ f.counts.total }} Slots</span>
+            </div>
+
+            <div class="small text-secondary mb-3">
+              <strong>Hours:</strong> {{ f.operating_hours }}
+              {% if f.available_types %}
+                &middot; <strong>Free types:</strong> {{ f.available_types|join(', ') }}
+              {% endif %}
+            </div>
+
+            <div class="d-flex gap-2">
+              <a href="{{ f.select_url }}" class="btn btn-primary btn-sm flex-grow-1 fw-semibold">
+                View Slots &amp; Reserve &rarr;
+              </a>
+              <a href="https://www.google.com/maps/search/?api=1&query={{ f.latitude }},{{ f.longitude }}"
+                 target="_blank" rel="noopener noreferrer"
+                 class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+                 title="Open directions in Google Maps">
+                <i data-lucide="external-link" style="width: 13px; height: 13px;"></i>
+                <span>Google Maps</span>
+              </a>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const facilities = {{ facilities | tojson }};
+  const googleMapsApiKey = {{ google_maps_api_key | tojson }};
+  let mapInstance = null;
+  let markersById = {};
+  let userMarker = null;
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function popupHtml(f) {
+    return `
+      <div style="min-width: 210px; font-family: Inter, sans-serif;">
+        <div style="font-weight: 700; font-size: 14px; color: #14213D;">${f.name}</div>
+        <div style="font-size: 12px; color: #2563EB; margin-bottom: 4px;">${f.company}</div>
+        <div style="font-size: 12px; color: #64748B; margin-bottom: 8px;">${f.address}</div>
+        <div style="font-size: 12px; margin-bottom: 8px;">
+          <strong style="color: #15803D;">${f.counts.available} Available</strong> / ${f.counts.total} Total &middot; ${f.hourly_rate}
+        </div>
+        <a href="${f.select_url}" style="display: inline-block; background: #2563EB; color: #fff; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+          View Slots &amp; Reserve &rarr;
+        </a>
+      </div>
+    `;
+  }
+
+  function focusFacility(facId, lat, lng) {
+    if (!mapInstance) return;
+    if (googleMapsApiKey && window.google) {
+      mapInstance.panTo({ lat, lng });
+      mapInstance.setZoom(15);
+      const entry = markersById[facId];
+      if (entry) entry.info.open(mapInstance, entry.marker);
+    } else if (window.L && markersById[facId]) {
+      mapInstance.setView([lat, lng], 15);
+      markersById[facId].openPopup();
+    }
+  }
+
+  // Initialize Leaflet fallback if no Google Maps API key is configured
+  function initLeaflet() {
+    const center = facilities.length ? [facilities[0].latitude, facilities[0].longitude] : [28.6315, 77.2167];
+    mapInstance = L.map("parkingMap").setView(center, 14);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(mapInstance);
+
+    const bounds = [];
+    facilities.forEach((f) => {
+      const marker = L.marker([f.latitude, f.longitude]).addTo(mapInstance);
+      marker.bindPopup(popupHtml(f));
+      markersById[f.id] = marker;
+      bounds.push([f.latitude, f.longitude]);
+    });
+    if (bounds.length > 1) {
+      mapInstance.fitBounds(bounds, { padding: [40, 40] });
+    }
+  }
+
+  // Initialize Google Maps JS API if key is provided
+  window.initGoogleMap = function () {
+    const center = facilities.length ? { lat: facilities[0].latitude, lng: facilities[0].longitude } : { lat: 28.6315, lng: 77.2167 };
+    mapInstance = new google.maps.Map(document.getElementById("parkingMap"), {
+      center,
+      zoom: 14,
+    });
+    const bounds = new google.maps.LatLngBounds();
+    facilities.forEach((f) => {
+      const pos = { lat: f.latitude, lng: f.longitude };
+      const marker = new google.maps.Marker({ position: pos, map: mapInstance, title: f.name });
+      const info = new google.maps.InfoWindow({ content: popupHtml(f) });
+      marker.addListener("click", () => info.open(mapInstance, marker));
+      markersById[f.id] = { marker, info };
+      bounds.extend(pos);
+    });
+    if (facilities.length > 1) mapInstance.fitBounds(bounds);
+  };
+
+  // Click card to focus map marker
+  document.querySelectorAll(".company-card").forEach((card) => {
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("a")) return;
+      focusFacility(Number(card.dataset.id), Number(card.dataset.lat), Number(card.dataset.lng));
+    });
+  });
+
+  // Search & category filter
+  const searchEl = document.getElementById("companySearch");
+  const catEl = document.getElementById("categoryFilter");
+  function filterCompanies() {
+    const q = (searchEl.value || "").trim().toLowerCase();
+    const cat = catEl.value || "";
+    document.querySelectorAll(".company-card").forEach((card) => {
+      const matchText = !q || card.dataset.search.includes(q);
+      const matchCat = !cat || card.dataset.types.split(",").includes(cat);
+      card.style.display = (matchText && matchCat) ? "" : "none";
+    });
+  }
+  if (searchEl) searchEl.addEventListener("input", filterCompanies);
+  if (catEl) catEl.addEventListener("change", filterCompanies);
+
+  // Browser Geolocation
+  const locateBtn = document.getElementById("locateMeBtn");
+  if (locateBtn) {
+    locateBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        alert("Geolocation is not supported by your browser.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const uLat = pos.coords.latitude;
+          const uLng = pos.coords.longitude;
+          document.querySelectorAll(".company-card").forEach((card) => {
+            const km = haversineKm(uLat, uLng, Number(card.dataset.lat), Number(card.dataset.lng));
+            const lbl = card.querySelector(".distance-label");
+            if (lbl) lbl.textContent = `${km.toFixed(1)} km away`;
+          });
+          if (!googleMapsApiKey && window.L && mapInstance) {
+            if (userMarker) mapInstance.removeLayer(userMarker);
+            userMarker = L.circleMarker([uLat, uLng], { radius: 8, color: "#2563EB", fillOpacity: 0.9 }).addTo(mapInstance).bindPopup("Your Location");
+          }
+        },
+        () => alert("Could not retrieve your location. Please allow location access.")
+      );
+    });
+  }
+</script>
+{% if google_maps_api_key %}
+  <script async defer src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_api_key }}&callback=initGoogleMap"></script>
+{% else %}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>document.addEventListener("DOMContentLoaded", initLeaflet);</script>
+{% endif %}
+{% endblock %}

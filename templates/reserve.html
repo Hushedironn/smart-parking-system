@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}Reserve a Slot | SmartPark{% endblock %}
+{% block page_title %}Reserve a Slot{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('main.overview') }}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+    <i data-lucide="arrow-left" style="width: 14px; height: 14px;"></i>
+    <span>Back to Overview</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="saas-card p-4 mb-4">
+  <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+    <div>
+      <h1 class="h5 fw-bold mb-1">Book a Parking Slot</h1>
+      <p class="text-secondary small mb-0">Select a zone, slot, and future time interval. All bookings are validated on the server.</p>
+    </div>
+    <div class="small text-secondary">
+      Booking as: <strong class="text-dark">{{ current_user.name }}</strong> ({{ current_user.email }})
+    </div>
+  </div>
+</div>
+
+<form method="POST" action="{{ url_for('main.reserve') }}" id="reserveForm" data-loading-submit>
+  <div class="row g-4">
+    <!-- LEFT SECTION: Zone, Slot, Availability, Category -->
+    <div class="col-lg-6">
+      <div class="saas-card p-4 h-100">
+        <h2 class="h6 fw-bold mb-3 d-flex align-items-center gap-2">
+          <i data-lucide="map-pin" style="width: 16px; height: 16px;" class="text-primary"></i>
+          <span>1. Select Zone &amp; Parking Slot</span>
+        </h2>
+
+        <div class="mb-3">
+          <label for="zoneFilter" class="form-label small fw-semibold text-secondary">Parking Zone</label>
+          <select id="zoneFilter" class="form-select">
+            <option value="">All Zones</option>
+            {% for z in zones %}
+              <option value="{{ z.id }}">{{ z.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label for="slot_id" class="form-label small fw-semibold text-secondary">Parking Slot</label>
+          <select name="slot_id" id="slot_id" class="form-select" required>
+            <option value="">-- Choose a Parking Slot --</option>
+            {% for s in slots %}
+              <option value="{{ s.id }}"
+                      data-zone="{{ s.zone_id }}"
+                      data-zone-label="{{ s.zone.label }}"
+                      data-label="{{ s.label }}"
+                      data-type="{{ s.type }}"
+                      data-active="{{ 'true' if s.active else 'false' }}"
+                      data-status="{{ s.current_status() }}"
+                      {% if preselected_slot_id == s.id %}selected{% endif %}>
+                {{ s.label }} — {{ s.zone.label }} ({{ s.type }}){% if not s.active %} [INACTIVE]{% endif %}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-sm-6">
+            <div class="p-3 bg-light rounded-3 border">
+              <div class="small text-secondary mb-1">Slot Category</div>
+              <div class="fw-semibold" id="selectedCategory">—</div>
+            </div>
+          </div>
+          <div class="col-sm-6">
+            <div class="p-3 bg-light rounded-3 border">
+              <div class="small text-secondary mb-1">Current Availability</div>
+              <div id="selectedAvailability"><span class="text-secondary small">Select a slot</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="border-top pt-3 mt-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="small fw-semibold text-secondary">Interval Availability Check</span>
+            <button type="button" id="checkAvailabilityBtn" class="btn btn-outline-primary btn-sm">
+              Check Selected Window
+            </button>
+          </div>
+          <div id="availabilityPreview" class="small text-secondary bg-light rounded-3 p-3 border">
+            Choose start and end times, then click <strong>Check Selected Window</strong> to see free slots.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT SECTION: Date/Time, Vehicle, Summary, Confirm -->
+    <div class="col-lg-6">
+      <div class="saas-card p-4 h-100 d-flex flex-column justify-content-between">
+        <div>
+          <h2 class="h6 fw-bold mb-3 d-flex align-items-center gap-2">
+            <i data-lucide="calendar-clock" style="width: 16px; height: 16px;" class="text-primary"></i>
+            <span>2. Schedule &amp; Vehicle Details</span>
+          </h2>
+
+          <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+              <label for="start_at" class="form-label small fw-semibold text-secondary">Reservation Start Date &amp; Time</label>
+              <input type="datetime-local" class="form-control" id="start_at" name="start_at"
+                     value="{{ form_data.get('start_at', '') }}" required />
+            </div>
+            <div class="col-sm-6">
+              <label for="end_at" class="form-label small fw-semibold text-secondary">Reservation End Date &amp; Time</label>
+              <input type="datetime-local" class="form-control" id="end_at" name="end_at"
+                     value="{{ form_data.get('end_at', '') }}" required />
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label for="vehicle_number" class="form-label small fw-semibold text-secondary">Vehicle Registration Number</label>
+            <input type="text" class="form-control text-uppercase" id="vehicle_number" name="vehicle_number"
+                   placeholder="e.g. DL-01-AB-1234" value="{{ form_data.get('vehicle_number', '') }}"
+                   minlength="3" maxlength="30" required />
+            <div class="form-text">Enter your vehicle plate number without spaces or with standard hyphens.</div>
+          </div>
+
+          <!-- Reservation Summary -->
+          <div class="p-3 rounded-3 border bg-light mb-4">
+            <div class="small fw-bold text-uppercase text-secondary mb-2">Reservation Summary</div>
+            <div class="d-flex justify-content-between small py-1 border-bottom">
+              <span class="text-secondary">Selected Slot</span>
+              <span class="fw-semibold" id="summarySlot">—</span>
+            </div>
+            <div class="d-flex justify-content-between small py-1 border-bottom">
+              <span class="text-secondary">Time Window</span>
+              <span class="fw-semibold text-end" id="summaryWindow">—</span>
+            </div>
+            <div class="d-flex justify-content-between small py-1">
+              <span class="text-secondary">Vehicle Number</span>
+              <span class="fw-semibold" id="summaryVehicle">—</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">
+            Confirm Reservation
+          </button>
+          <div class="small text-secondary text-center mt-2">
+            Start time must be in the future; overlapping active bookings are blocked.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const zoneFilter = document.getElementById("zoneFilter");
+  const slotSelect = document.getElementById("slot_id");
+  const startInput = document.getElementById("start_at");
+  const endInput = document.getElementById("end_at");
+  const vehicleInput = document.getElementById("vehicle_number");
+  const checkBtn = document.getElementById("checkAvailabilityBtn");
+  const previewBox = document.getElementById("availabilityPreview");
+
+  function updateSummary() {
+    const opt = slotSelect.options[slotSelect.selectedIndex];
+    if (opt && opt.value) {
+      document.getElementById("selectedCategory").textContent = opt.dataset.type || "—";
+      const st = opt.dataset.status || "available";
+      document.getElementById("selectedAvailability").innerHTML = `<span class="status-pill pill-${st}">${st}</span>`;
+      document.getElementById("summarySlot").textContent = `${opt.dataset.label} (${opt.dataset.zoneLabel})`;
+    } else {
+      document.getElementById("selectedCategory").textContent = "—";
+      document.getElementById("selectedAvailability").innerHTML = '<span class="text-secondary small">Select a slot</span>';
+      document.getElementById("summarySlot").textContent = "—";
+    }
+
+    const s = startInput.value ? startInput.value.replace("T", " ") : "";
+    const e = endInput.value ? endInput.value.replace("T", " ") : "";
+    document.getElementById("summaryWindow").textContent = (s && e) ? `${s} → ${e}` : "—";
+    document.getElementById("summaryVehicle").textContent = vehicleInput.value ? vehicleInput.value.toUpperCase() : "—";
+  }
+
+  if (zoneFilter && slotSelect) {
+    zoneFilter.addEventListener("change", () => {
+      const selectedZone = zoneFilter.value;
+      Array.from(slotSelect.options).forEach((opt) => {
+        if (!opt.value) return;
+        opt.hidden = Boolean(selectedZone && opt.dataset.zone !== selectedZone);
+      });
+      const cur = slotSelect.options[slotSelect.selectedIndex];
+      if (cur && cur.hidden) slotSelect.value = "";
+      updateSummary();
+    });
+  }
+
+  [slotSelect, startInput, endInput, vehicleInput].forEach((el) => {
+    if (el) el.addEventListener("input", updateSummary);
+    if (el) el.addEventListener("change", updateSummary);
+  });
+  updateSummary();
+
+  if (checkBtn) {
+    checkBtn.addEventListener("click", async () => {
+      const startAt = startInput.value;
+      const endAt = endInput.value;
+      const zoneId = zoneFilter.value;
+
+      if (!startAt || !endAt) {
+        previewBox.innerHTML = '<span class="text-danger">Please select both start and end times first.</span>';
+        return;
+      }
+
+      previewBox.innerHTML = 'Checking availability...';
+      const params = new URLSearchParams({ start_at: startAt, end_at: endAt });
+      if (zoneId) params.append("zone_id", zoneId);
+
+      const res = await fetch(`/api/slots-availability?${params.toString()}`);
+      const data = await res.json();
+      const available = data.slots.filter(s => s.status === "available");
+
+      if (available.length === 0) {
+        previewBox.innerHTML = '<span class="text-danger fw-semibold">No slots available for this time window.</span>';
+        return;
+      }
+
+      previewBox.innerHTML = `
+        <div class="text-success fw-semibold mb-2">${available.length} slot(s) available:</div>
+        <div class="d-flex flex-wrap gap-1">
+          ${available.map(s => `<span class="badge bg-success-subtle text-success border border-success-subtle">${s.label} (${s.type})</span>`).join("")}
+        </div>`;
+    });
+  }
+</script>
+{% endblock %}

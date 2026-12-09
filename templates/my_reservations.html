@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}My Reservations | SmartPark{% endblock %}
+{% block page_title %}My Reservations{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('main.reserve') }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-semibold">
+    <i data-lucide="plus" style="width: 14px; height: 14px;"></i>
+    <span>New Reservation</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+  {% set total_res = grouped.active|length + grouped.upcoming|length + grouped.completed|length + grouped.cancelled|length %}
+
+  <!-- Summary Cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Reservations</div>
+        <div class="kpi-value">{{ total_res }}</div>
+        <div class="kpi-sub">All-time bookings</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Upcoming</div>
+        <div class="kpi-value" style="color: #C2410C;">{{ grouped.upcoming|length }}</div>
+        <div class="kpi-sub">Scheduled ahead</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Active</div>
+        <div class="kpi-value text-primary">{{ grouped.active|length }}</div>
+        <div class="kpi-sub">In progress / parked</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-6 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Completed</div>
+        <div class="kpi-value text-success">{{ grouped.completed|length }}</div>
+        <div class="kpi-sub">Finished visits</div>
+      </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Cancelled</div>
+        <div class="kpi-value text-secondary">{{ grouped.cancelled|length }}</div>
+        <div class="kpi-sub">Released bookings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search, Status Filters, Date Filter -->
+  <div class="saas-card p-3 mb-4">
+    <div class="row g-2 align-items-center">
+      <div class="col-lg-5 d-flex flex-wrap gap-1">
+        <a href="{{ url_for('main.my_reservations', category='all') }}"
+           class="btn btn-sm {% if filter_cat == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+          All ({{ total_res }})
+        </a>
+        <a href="{{ url_for('main.my_reservations', category='active') }}"
+           class="btn btn-sm {% if filter_cat == 'active' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+          Active ({{ grouped.active|length }})
+        </a>
+        <a href="{{ url_for('main.my_reservations', category='upcoming') }}"
+           class="btn btn-sm {% if filter_cat == 'upcoming' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+          Upcoming ({{ grouped.upcoming|length }})
+        </a>
+        <a href="{{ url_for('main.my_reservations', category='completed') }}"
+           class="btn btn-sm {% if filter_cat == 'completed' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+          Completed ({{ grouped.completed|length }})
+        </a>
+        <a href="{{ url_for('main.my_reservations', category='cancelled') }}"
+           class="btn btn-sm {% if filter_cat == 'cancelled' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+          Cancelled ({{ grouped.cancelled|length }})
+        </a>
+      </div>
+      <div class="col-md-6 col-lg-4">
+        <input type="search" id="resSearchInput" class="form-control form-control-sm" placeholder="Search ID, zone, slot, or vehicle..." />
+      </div>
+      <div class="col-md-6 col-lg-3 d-flex gap-2">
+        <input type="date" id="resDateFilter" class="form-control form-control-sm" />
+        <button type="button" id="resResetBtn" class="btn btn-outline-secondary btn-sm">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reservations Table -->
+  <div class="saas-card overflow-hidden">
+    <div class="table-responsive">
+      <table class="table table-saas table-hover mb-0" id="myReservationsTable">
+        <thead>
+          <tr>
+            <th>Reservation ID</th>
+            <th>Parking Zone</th>
+            <th>Slot Number</th>
+            <th>Vehicle Number</th>
+            <th>Start Time</th>
+            <th>End Time</th>
+            <th>Status</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in reservations %}
+            {% set cat = r.display_category %}
+            <tr class="res-row"
+                data-search="{{ r.id }} {{ r.slot.zone.label|lower }} {{ r.slot.label|lower }} {{ r.vehicle_number|lower }}"
+                data-date="{{ r.start_at.strftime('%Y-%m-%d') }}">
+              <td class="fw-bold">#{{ r.id }}</td>
+              <td>{{ r.slot.zone.label }}</td>
+              <td>
+                <span class="fw-semibold">{{ r.slot.label }}</span>
+                <span class="badge bg-light text-dark border ms-1">{{ r.slot.type }}</span>
+              </td>
+              <td><code>{{ r.vehicle_number }}</code></td>
+              <td class="small">{{ r.start_at.strftime('%d %b %Y, %H:%M') }}</td>
+              <td class="small">{{ r.end_at.strftime('%d %b %Y, %H:%M') }}</td>
+              <td><span class="status-pill pill-{{ cat }}">{{ cat }}</span></td>
+              <td class="text-end text-nowrap">
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                        data-bs-toggle="modal" data-bs-target="#resDetailModal{{ r.id }}">
+                  View Details
+                </button>
+                {% if r.can_cancel %}
+                  <form method="POST" action="{{ url_for('main.cancel_reservation', res_id=r.id) }}"
+                        data-confirm="Cancel reservation #{{ r.id }} for slot {{ r.slot.label }}?" class="d-inline">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+
+            <!-- Details Modal -->
+            <div class="modal fade" id="resDetailModal{{ r.id }}" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow">
+                  <div class="modal-header">
+                    <h5 class="modal-title h6 fw-bold">Reservation #{{ r.id }} Details</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                  </div>
+                  <div class="modal-body small">
+                    <div class="row g-2">
+                      <div class="col-6"><span class="text-secondary">Zone:</span><div class="fw-semibold">{{ r.slot.zone.label }}</div></div>
+                      <div class="col-6"><span class="text-secondary">Slot:</span><div class="fw-semibold">{{ r.slot.label }} ({{ r.slot.type }})</div></div>
+                      <div class="col-6"><span class="text-secondary">Vehicle:</span><div class="fw-semibold">{{ r.vehicle_number }}</div></div>
+                      <div class="col-6"><span class="text-secondary">Status:</span><div><span class="status-pill pill-{{ cat }}">{{ cat }}</span></div></div>
+                      <div class="col-6"><span class="text-secondary">Start:</span><div class="fw-semibold">{{ r.start_at.strftime('%d %b %Y, %H:%M') }}</div></div>
+                      <div class="col-6"><span class="text-secondary">End:</span><div class="fw-semibold">{{ r.end_at.strftime('%d %b %Y, %H:%M') }}</div></div>
+                      <div class="col-12 mt-2 pt-2 border-top">
+                        <span class="text-secondary">Visit Log:</span>
+                        {% if r.visit %}
+                          <div>Entered: <strong>{{ r.visit.entered_at.strftime('%d %b %Y, %H:%M') }}</strong></div>
+                          <div>Exited: <strong>{{ r.visit.exited_at.strftime('%d %b %Y, %H:%M') if r.visit.exited_at else 'Currently Parked' }}</strong></div>
+                        {% else %}
+                          <div class="text-secondary">No vehicle entry recorded yet.</div>
+                        {% endif %}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          {% else %}
+            <tr id="emptyStateRow">
+              <td colspan="8" class="text-center py-5">
+                <div class="text-secondary mb-2">No reservations found in this category.</div>
+                <a href="{{ url_for('main.reserve') }}" class="btn btn-primary btn-sm">Reserve Your First Slot</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const searchInput = document.getElementById("resSearchInput");
+  const dateFilter = document.getElementById("resDateFilter");
+  const resetBtn = document.getElementById("resResetBtn");
+  const rows = document.querySelectorAll(".res-row");
+
+  function filterRows() {
+    const q = (searchInput.value || "").trim().toLowerCase();
+    const d = dateFilter.value || "";
+    rows.forEach((row) => {
+      const matchText = !q || row.dataset.search.includes(q);
+      const matchDate = !d || row.dataset.date === d;
+      row.style.display = (matchText && matchDate) ? "" : "none";
+    });
+  }
+
+  if (searchInput) searchInput.addEventListener("input", filterRows);
+  if (dateFilter) dateFilter.addEventListener("change", filterRows);
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      dateFilter.value = "";
+      filterRows();
+    });
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Create Account | SmartPark</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet" />
+</head>
+<body>
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <div class="text-center mb-4">
+        <div class="brand-mark mx-auto mb-3" style="width: 48px; height: 48px; font-size: 1.35rem;">P</div>
+        <h1 class="h4 fw-bold mb-1">Create SmartPark Account</h1>
+        <p class="text-secondary small mb-0">Register as a driver to reserve parking slots</p>
+      </div>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }} py-2 small rounded-3 border-0">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <form method="POST" action="{{ url_for('main.register') }}" data-loading-submit>
+        <div class="mb-3">
+          <label for="name" class="form-label fw-semibold small">Full Name</label>
+          <input type="text" class="form-control" id="name" name="name" placeholder="Rohan Verma" required />
+        </div>
+        <div class="mb-3">
+          <label for="email" class="form-label fw-semibold small">Email Address</label>
+          <input type="email" class="form-control" id="email" name="email" placeholder="rohan@example.com" required />
+        </div>
+        <div class="mb-3">
+          <label for="password" class="form-label fw-semibold small">Password</label>
+          <input type="password" class="form-control" id="password" name="password" minlength="6" placeholder="At least 6 characters" required />
+        </div>
+        <div class="mb-3">
+          <label for="confirm_password" class="form-label fw-semibold small">Confirm Password</label>
+          <input type="password" class="form-control" id="confirm_password" name="confirm_password" minlength="6" placeholder="Re-enter password" required />
+        </div>
+        <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">Create Account</button>
+      </form>
+
+      <div class="text-center mt-3 small text-secondary">
+        Already registered? <a href="{{ url_for('main.login') }}" class="fw-semibold text-decoration-none">Sign In</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
