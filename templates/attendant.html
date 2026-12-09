@@ -1,0 +1,385 @@
+{% extends "base.html" %}
+{% block title %}Attendant Console | SmartPark{% endblock %}
+{% block page_title %}Attendant Console{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('main.attendant_console') }}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+    <i data-lucide="refresh-cw" style="width: 14px; height: 14px;"></i>
+    <span>Refresh Console</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+  <!-- TOP STATISTICS (5 KPI Cards) -->
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Slots</div>
+        <div class="kpi-value">{{ counts.total }}</div>
+        <div class="kpi-sub">Configured spaces</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Available</div>
+        <div class="kpi-value text-success">{{ counts.available }}</div>
+        <div class="kpi-sub">Ready for booking</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Reserved</div>
+        <div class="kpi-value" style="color: #C2410C;">{{ counts.reserved }}</div>
+        <div class="kpi-sub">Awaiting arrival</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-6 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Occupied</div>
+        <div class="kpi-value text-danger">{{ counts.occupied }}</div>
+        <div class="kpi-sub">Vehicles inside</div>
+      </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl">
+      <div class="kpi-card">
+        <div class="kpi-label">Active Visits</div>
+        <div class="kpi-value text-primary">{{ active_visits|length }}</div>
+        <div class="kpi-sub">Open entry records</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: VEHICLE ENTRY AND EXIT -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="saas-card h-100 overflow-hidden">
+        <div class="saas-card-header">
+          <div>
+            <h2 class="h6 fw-bold mb-0">Active Visits (Record Exit)</h2>
+            <div class="small text-secondary">Vehicles currently checked into the facility</div>
+          </div>
+          <span class="badge bg-danger-subtle text-danger">{{ active_visits|length }} Active</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-saas table-hover mb-0">
+            <thead>
+              <tr>
+                <th>Visit</th>
+                <th>Slot &amp; Driver</th>
+                <th>Vehicle</th>
+                <th>Entered At</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for v in active_visits %}
+                <tr>
+                  <td class="fw-bold">#V-{{ v.id }} <div class="small text-secondary fw-normal">Res #{{ v.reservation.id }}</div></td>
+                  <td>
+                    <div class="fw-semibold">{{ v.reservation.slot.label }}</div>
+                    <div class="small text-secondary">{{ v.reservation.user.name }}</div>
+                  </td>
+                  <td><code>{{ v.reservation.vehicle_number }}</code></td>
+                  <td class="small">{{ v.entered_at.strftime('%d %b, %H:%M') }}</td>
+                  <td class="text-end">
+                    <form method="POST" action="{{ url_for('main.attendant_record_exit', visit_id=v.id) }}"
+                          data-confirm="Record vehicle exit for {{ v.reservation.vehicle_number }} from slot {{ v.reservation.slot.label }}?">
+                      <button type="submit" class="btn btn-danger btn-sm">Record Exit</button>
+                    </form>
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="5" class="text-center py-4 text-secondary">No vehicles are currently parked.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="saas-card h-100 overflow-hidden">
+        <div class="saas-card-header">
+          <div>
+            <h2 class="h6 fw-bold mb-0">Active Reservations (Record Entry)</h2>
+            <div class="small text-secondary">Check in vehicles arriving for booked slots</div>
+          </div>
+          <span class="badge bg-primary-subtle text-primary">{{ active_reservations|length }} Active</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-saas table-hover mb-0">
+            <thead>
+              <tr>
+                <th>Res</th>
+                <th>Slot &amp; Driver</th>
+                <th>Vehicle</th>
+                <th>Window</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in active_reservations %}
+                <tr>
+                  <td class="fw-bold">#{{ r.id }}</td>
+                  <td>
+                    <div class="fw-semibold">{{ r.slot.label }}</div>
+                    <div class="small text-secondary">{{ r.user.name }}</div>
+                  </td>
+                  <td><code>{{ r.vehicle_number }}</code></td>
+                  <td class="small">{{ r.start_at.strftime('%d %b %H:%M') }} &rarr; {{ r.end_at.strftime('%H:%M') }}</td>
+                  <td class="text-end">
+                    {% if not r.visit %}
+                      <form method="POST" action="{{ url_for('main.attendant_record_entry', res_id=r.id) }}"
+                            data-confirm="Confirm vehicle entry for {{ r.vehicle_number }} into slot {{ r.slot.label }}?">
+                        <button type="submit" class="btn btn-success btn-sm">Record Entry</button>
+                      </form>
+                    {% else %}
+                      <span class="status-pill pill-occupied">Checked In</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="5" class="text-center py-4 text-secondary">No active reservations awaiting entry.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 2: RESERVATION MANAGEMENT (Search, Filter, View Details) -->
+  <div class="saas-card mb-4 overflow-hidden">
+    <div class="saas-card-header flex-wrap">
+      <div>
+        <h2 class="h6 fw-bold mb-0">Reservation Management &amp; Visit History</h2>
+        <div class="small text-secondary">Search and filter all system reservations and entry/exit logs</div>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <input type="search" id="attResSearch" class="form-control form-control-sm" style="width: 220px;" placeholder="Search ID, driver, slot, plate..." />
+        <select id="attStatusFilter" class="form-select form-select-sm" style="width: 150px;">
+          <option value="">All Statuses</option>
+          <option value="active">Active</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-saas table-hover mb-0">
+        <thead>
+          <tr>
+            <th>Res ID</th>
+            <th>Driver</th>
+            <th>Slot</th>
+            <th>Vehicle</th>
+            <th>Reserved Window</th>
+            <th>Status</th>
+            <th>Visit Timestamps</th>
+            <th class="text-end">Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for h in history_reservations %}
+            <tr class="att-res-row"
+                data-search="{{ h.id }} {{ h.user.name|lower }} {{ h.slot.label|lower }} {{ h.vehicle_number|lower }}"
+                data-status="{{ h.status }}">
+              <td class="fw-bold">#{{ h.id }}</td>
+              <td>{{ h.user.name }}</td>
+              <td><span class="fw-semibold">{{ h.slot.label }}</span></td>
+              <td><code>{{ h.vehicle_number }}</code></td>
+              <td class="small">{{ h.start_at.strftime('%d %b %H:%M') }} &rarr; {{ h.end_at.strftime('%d %b %H:%M') }}</td>
+              <td><span class="status-pill pill-{{ h.display_category }}">{{ h.status }}</span></td>
+              <td class="small">
+                {% if h.visit %}
+                  In: {{ h.visit.entered_at.strftime('%d %b %H:%M') }}
+                  {% if h.visit.exited_at %}
+                    &middot; Out: {{ h.visit.exited_at.strftime('%d %b %H:%M') }}
+                  {% endif %}
+                {% else %}
+                  <span class="text-secondary">—</span>
+                {% endif %}
+              </td>
+              <td class="text-end">
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                        data-bs-toggle="modal" data-bs-target="#attResModal{{ h.id }}">
+                  View
+                </button>
+              </td>
+            </tr>
+
+            <div class="modal fade" id="attResModal{{ h.id }}" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow">
+                  <div class="modal-header">
+                    <h5 class="modal-title h6 fw-bold">Reservation #{{ h.id }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                  </div>
+                  <div class="modal-body small">
+                    <div class="mb-2"><strong>Driver:</strong> {{ h.user.name }} ({{ h.user.email }})</div>
+                    <div class="mb-2"><strong>Slot:</strong> {{ h.slot.label }} — {{ h.slot.zone.label }} ({{ h.slot.type }})</div>
+                    <div class="mb-2"><strong>Vehicle:</strong> {{ h.vehicle_number }}</div>
+                    <div class="mb-2"><strong>Interval:</strong> {{ h.start_at.strftime('%d %b %Y, %H:%M') }} to {{ h.end_at.strftime('%d %b %Y, %H:%M') }}</div>
+                    <div class="mb-2"><strong>Status:</strong> {{ h.status }}</div>
+                    <div><strong>Visit:</strong>
+                      {% if h.visit %}
+                        Entered {{ h.visit.entered_at.strftime('%d %b %Y, %H:%M') }}{% if h.visit.exited_at %}, Exited {{ h.visit.exited_at.strftime('%d %b %Y, %H:%M') }}{% else %} (Currently Parked){% endif %}
+                      {% else %}
+                        No entry recorded
+                      {% endif %}
+                    </div>
+                  </div>
+                  <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- SECTION 3: PARKING MANAGEMENT (Add, Edit, Toggle Slots) -->
+  <div class="row g-4">
+    <div class="col-lg-4">
+      <div class="saas-card p-4 h-100">
+        <h2 class="h6 fw-bold mb-3">Add New Parking Slot</h2>
+        <form method="POST" action="{{ url_for('main.attendant_add_slot') }}" data-loading-submit>
+          <div class="mb-3">
+            <label for="add_zone_id" class="form-label small fw-semibold text-secondary">Zone</label>
+            <select name="zone_id" id="add_zone_id" class="form-select form-select-sm" required>
+              {% for z in zones %}
+                <option value="{{ z.id }}">{{ z.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label for="add_label" class="form-label small fw-semibold text-secondary">Slot Label</label>
+            <input type="text" name="label" id="add_label" class="form-control form-control-sm text-uppercase" placeholder="e.g. A-07" required />
+          </div>
+          <div class="mb-3">
+            <label for="add_type" class="form-label small fw-semibold text-secondary">Slot Category</label>
+            <select name="type" id="add_type" class="form-select form-select-sm" required>
+              {% for t in slot_types %}
+                <option value="{{ t }}">{{ t }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="active" id="add_active" checked />
+            <label class="form-check-label small" for="add_active">Mark slot as Active</label>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Add Slot</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="col-lg-8">
+      <div class="saas-card overflow-hidden">
+        <div class="saas-card-header">
+          <h2 class="h6 fw-bold mb-0">All Parking Slots</h2>
+          <span class="small text-secondary">{{ slots|length }} total slots</span>
+        </div>
+        <div class="table-responsive" style="max-height: 390px;">
+          <table class="table table-saas table-hover mb-0">
+            <thead class="sticky-top">
+              <tr>
+                <th>Slot</th>
+                <th>Zone</th>
+                <th>Category</th>
+                <th>Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in slots %}
+                {% set st = slot_statuses[s.id] %}
+                <tr>
+                  <td class="fw-bold">{{ s.label }}</td>
+                  <td class="small">{{ s.zone.label }}</td>
+                  <td class="small">{{ s.type }}</td>
+                  <td><span class="status-pill pill-{{ st }}">{{ st }}</span></td>
+                  <td class="text-end text-nowrap">
+                    <button type="button" class="btn btn-outline-secondary btn-sm"
+                            data-bs-toggle="modal" data-bs-target="#editSlotModal{{ s.id }}">
+                      Edit
+                    </button>
+                    <form method="POST" action="{{ url_for('main.attendant_toggle_slot', slot_id=s.id) }}"
+                          data-confirm="Mark slot {{ s.label }} as {{ 'inactive' if s.active else 'active' }}?"
+                          class="d-inline">
+                      <button type="submit" class="btn btn-sm {% if s.active %}btn-outline-warning{% else %}btn-outline-success{% endif %}">
+                        {{ 'Deactivate' if s.active else 'Activate' }}
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+
+                <div class="modal fade" id="editSlotModal{{ s.id }}" tabindex="-1" aria-hidden="true">
+                  <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow">
+                      <form method="POST" action="{{ url_for('main.attendant_edit_slot', slot_id=s.id) }}">
+                        <div class="modal-header">
+                          <h5 class="modal-title h6 fw-bold">Edit Slot {{ s.label }}</h5>
+                          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                          <div class="mb-3">
+                            <label class="form-label small fw-semibold">Zone</label>
+                            <select name="zone_id" class="form-select form-select-sm" required>
+                              {% for z in zones %}
+                                <option value="{{ z.id }}" {% if z.id == s.zone_id %}selected{% endif %}>{{ z.label }}</option>
+                              {% endfor %}
+                            </select>
+                          </div>
+                          <div class="mb-3">
+                            <label class="form-label small fw-semibold">Slot Label</label>
+                            <input type="text" name="label" value="{{ s.label }}" class="form-control form-control-sm text-uppercase" required />
+                          </div>
+                          <div class="mb-2">
+                            <label class="form-label small fw-semibold">Category</label>
+                            <select name="type" class="form-select form-select-sm" required>
+                              {% for t in slot_types %}
+                                <option value="{{ t }}" {% if t == s.type %}selected{% endif %}>{{ t }}</option>
+                              {% endfor %}
+                            </select>
+                          </div>
+                        </div>
+                        <div class="modal-footer">
+                          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                          <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const attSearch = document.getElementById("attResSearch");
+  const attStatus = document.getElementById("attStatusFilter");
+  const attRows = document.querySelectorAll(".att-res-row");
+
+  function filterAttRows() {
+    const q = (attSearch.value || "").trim().toLowerCase();
+    const s = attStatus.value || "";
+    attRows.forEach((row) => {
+      const matchText = !q || row.dataset.search.includes(q);
+      const matchStatus = !s || row.dataset.status === s;
+      row.style.display = (matchText && matchStatus) ? "" : "none";
+    });
+  }
+
+  if (attSearch) attSearch.addEventListener("input", filterAttRows);
+  if (attStatus) attStatus.addEventListener("change", filterAttRows);
+</script>
+{% endblock %}

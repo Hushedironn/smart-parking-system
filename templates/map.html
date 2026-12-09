@@ -1,0 +1,417 @@
+{% extends "base.html" %}
+{% block title %}Nearby Parking Map | SmartPark{% endblock %}
+{% block page_title %}Nearby Parking Companies{% endblock %}
+
+{% block head_extra %}
+  {% if not google_maps_api_key %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  {% endif %}
+{% endblock %}
+
+{% block topbar_actions %}
+  <button type="button" id="locateMeBtn" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 fw-semibold">
+    <i data-lucide="crosshair" style="width: 14px; height: 14px;"></i>
+    <span>Use My Location</span>
+  </button>
+  <button type="button" id="pickOnMapBtn" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
+    <i data-lucide="map-pin" style="width: 14px; height: 14px;"></i>
+    <span>Pick on Map</span>
+  </button>
+  <a href="{{ url_for('main.select_all_facilities') }}" class="btn btn-outline-secondary btn-sm">
+    View All Facilities
+  </a>
+{% endblock %}
+
+{% block content %}
+  <!-- Header & Search Controls -->
+  <div class="saas-card p-4 mb-3">
+    <div class="row g-3 align-items-center">
+      <div class="col-lg-5">
+        <h1 class="h5 fw-bold mb-1">Find Parking Near Your Location</h1>
+        <p class="text-secondary small mb-0">
+          Use your GPS location, search any city/area, or click anywhere on the map to load nearby parking companies.
+        </p>
+      </div>
+      <div class="col-md-6 col-lg-4">
+        <form id="areaSearchForm" class="input-group input-group-sm">
+          <input type="text" id="areaSearchInput" class="form-control" placeholder="Enter city or area (e.g. Indiranagar, Noida)..." />
+          <button type="submit" class="btn btn-primary fw-semibold">Find Here</button>
+        </form>
+      </div>
+      <div class="col-md-3 col-lg-2">
+        <input type="search" id="companySearch" class="form-control form-control-sm" placeholder="Filter company..." />
+      </div>
+      <div class="col-md-3 col-lg-1">
+        <select id="categoryFilter" class="form-select form-select-sm" title="Filter by slot category">
+          <option value="">All</option>
+          <option value="Regular">Regular</option>
+          <option value="Two-Wheeler">2-Wheeler</option>
+          <option value="Accessible">Accessible</option>
+          <option value="EV Charging">EV</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="locationStatus" class="mt-3 small px-3 py-2 rounded-3 bg-light border text-secondary d-flex align-items-center justify-content-between flex-wrap gap-2">
+      <span>Showing seeded facilities. Click <strong>Use My Location</strong>, search an area, or click <strong>Pick on Map</strong> to find parking near you.</span>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <!-- Interactive Map -->
+    <div class="col-lg-7">
+      <div class="saas-card overflow-hidden h-100 d-flex flex-column">
+        <div class="saas-card-header">
+          <div class="d-flex align-items-center gap-2">
+            <i data-lucide="map" style="width: 16px; height: 16px;" class="text-primary"></i>
+            <span class="fw-bold small">Interactive Parking Map</span>
+          </div>
+          <span class="badge bg-light text-secondary border" style="font-size: 0.72rem;">
+            {% if google_maps_api_key %}Google Maps Live{% else %}Interactive Map (Google Maps links enabled){% endif %}
+          </span>
+        </div>
+        <div id="parkingMap" style="height: 540px; width: 100%; background: #E2E8F0;"></div>
+      </div>
+    </div>
+
+    <!-- Nearby Companies List -->
+    <div class="col-lg-5">
+      <div class="d-flex flex-column gap-3" style="max-height: 600px; overflow-y: auto;" id="companyList">
+        {% for f in facilities %}
+          <div class="saas-card p-3 company-card {% if selected_facility_id == f.id %}border-primary border-2{% endif %}"
+               data-id="{{ f.id }}"
+               data-lat="{{ f.latitude }}"
+               data-lng="{{ f.longitude }}"
+               data-search="{{ f.name|lower }} {{ f.company|lower }} {{ f.address|lower }}"
+               data-types="{{ f.available_types|join(',') }}">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+              <div>
+                <div class="fw-bold">{{ f.name }}</div>
+                <div class="small text-primary fw-medium">{{ f.company }}</div>
+                <div class="small text-secondary">{{ f.address }}</div>
+              </div>
+              <div class="text-end flex-shrink-0">
+                <span class="badge bg-dark-subtle text-dark">{{ f.hourly_rate }}</span>
+                <div class="small text-secondary mt-1 distance-label" style="font-size: 0.74rem;"></div>
+              </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mb-2">
+              <span class="status-pill pill-available">{{ f.counts.available }} Available</span>
+              <span class="status-pill pill-reserved">{{ f.counts.reserved }} Reserved</span>
+              <span class="status-pill pill-occupied">{{ f.counts.occupied }} Occupied</span>
+              <span class="badge bg-light text-secondary border">{{ f.zones_count }} Zones &middot; {{ f.counts.total }} Slots</span>
+            </div>
+
+            <div class="small text-secondary mb-3">
+              <strong>Hours:</strong> {{ f.operating_hours }}
+              {% if f.available_types %}
+                &middot; <strong>Free types:</strong> {{ f.available_types|join(', ') }}
+              {% endif %}
+            </div>
+
+            <div class="d-flex gap-2">
+              <a href="{{ f.select_url }}" class="btn btn-primary btn-sm flex-grow-1 fw-semibold">
+                View Slots &amp; Reserve &rarr;
+              </a>
+              <a href="https://www.google.com/maps/search/?api=1&query={{ f.latitude }},{{ f.longitude }}"
+                 target="_blank" rel="noopener noreferrer"
+                 class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+                 title="Open directions in Google Maps">
+                <i data-lucide="external-link" style="width: 13px; height: 13px;"></i>
+                <span>Google Maps</span>
+              </a>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let facilities = {{ facilities | tojson }};
+  const googleMapsApiKey = {{ google_maps_api_key | tojson }};
+  let mapInstance = null;
+  let markersById = {};
+  let userMarker = null;
+  let pickMode = false;
+
+  const statusBox = document.getElementById("locationStatus");
+  const companyListEl = document.getElementById("companyList");
+
+  function setStatus(html, tone = "light") {
+    statusBox.className = `mt-3 small px-3 py-2 rounded-3 border d-flex align-items-center justify-content-between flex-wrap gap-2 bg-${tone}`;
+    statusBox.innerHTML = `<span>${html}</span>`;
+  }
+
+  function popupHtml(f) {
+    const dist = f.distance_km !== undefined ? `<span style="color:#2563EB;font-weight:600;">${f.distance_km} km away</span> &middot; ` : "";
+    return `
+      <div style="min-width: 215px; font-family: Inter, sans-serif;">
+        <div style="font-weight: 700; font-size: 14px; color: #14213D;">${f.name}</div>
+        <div style="font-size: 12px; color: #2563EB; margin-bottom: 4px;">${f.company}</div>
+        <div style="font-size: 12px; color: #64748B; margin-bottom: 6px;">${f.address}</div>
+        <div style="font-size: 12px; margin-bottom: 8px;">
+          ${dist}<strong style="color: #15803D;">${f.counts.available} Available</strong> / ${f.counts.total} Total &middot; ${f.hourly_rate}
+        </div>
+        <a href="${f.select_url}" style="display: inline-block; background: #2563EB; color: #fff; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+          View Slots &amp; Reserve &rarr;
+        </a>
+      </div>
+    `;
+  }
+
+  function renderCompanyCards(list) {
+    companyListEl.innerHTML = list.map((f) => `
+      <div class="saas-card p-3 company-card"
+           data-id="${f.id}"
+           data-lat="${f.latitude}"
+           data-lng="${f.longitude}"
+           data-search="${(f.name + ' ' + f.company + ' ' + f.address).toLowerCase()}"
+           data-types="${(f.available_types || []).join(',')}">
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+          <div>
+            <div class="fw-bold">${f.name}</div>
+            <div class="small text-primary fw-medium">${f.company}</div>
+            <div class="small text-secondary">${f.address}</div>
+          </div>
+          <div class="text-end flex-shrink-0">
+            <span class="badge bg-dark-subtle text-dark">${f.hourly_rate}</span>
+            <div class="small text-primary fw-semibold mt-1" style="font-size: 0.75rem;">
+              ${f.distance_km !== undefined ? f.distance_km + ' km away' : ''}
+            </div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          <span class="status-pill pill-available">${f.counts.available} Available</span>
+          <span class="status-pill pill-reserved">${f.counts.reserved} Reserved</span>
+          <span class="status-pill pill-occupied">${f.counts.occupied} Occupied</span>
+          <span class="badge bg-light text-secondary border">${f.zones_count} Zones &middot; ${f.counts.total} Slots</span>
+        </div>
+        <div class="small text-secondary mb-3">
+          <strong>Hours:</strong> ${f.operating_hours}
+          ${f.available_types && f.available_types.length ? ` &middot; <strong>Free types:</strong> ${f.available_types.join(', ')}` : ''}
+        </div>
+        <div class="d-flex gap-2">
+          <a href="${f.select_url}" class="btn btn-primary btn-sm flex-grow-1 fw-semibold">View Slots &amp; Reserve &rarr;</a>
+          <a href="https://www.google.com/maps/search/?api=1&query=${f.latitude},${f.longitude}"
+             target="_blank" rel="noopener noreferrer"
+             class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+            <span>Google Maps</span>
+          </a>
+        </div>
+      </div>
+    `).join("");
+
+    document.querySelectorAll(".company-card").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("a")) return;
+        focusFacility(Number(card.dataset.id), Number(card.dataset.lat), Number(card.dataset.lng));
+      });
+    });
+    if (window.lucide) window.lucide.createIcons();
+    filterCompanies();
+  }
+
+  function renderMarkers(list, centerLat = null, centerLng = null) {
+    if (!mapInstance) return;
+    if (googleMapsApiKey && window.google) {
+      Object.values(markersById).forEach((m) => m.marker.setMap(null));
+      markersById = {};
+      const bounds = new google.maps.LatLngBounds();
+      list.forEach((f) => {
+        const pos = { lat: f.latitude, lng: f.longitude };
+        const marker = new google.maps.Marker({ position: pos, map: mapInstance, title: f.name });
+        const info = new google.maps.InfoWindow({ content: popupHtml(f) });
+        marker.addListener("click", () => info.open(mapInstance, marker));
+        markersById[f.id] = { marker, info };
+        bounds.extend(pos);
+      });
+      if (centerLat !== null && centerLng !== null) {
+        if (userMarker) userMarker.setMap(null);
+        userMarker = new google.maps.Marker({
+          position: { lat: centerLat, lng: centerLng },
+          map: mapInstance,
+          title: "Your Selected Location",
+          icon: "http://maps.google.com/mapfiles/ms/icons/blue-dot.png"
+        });
+        bounds.extend({ lat: centerLat, lng: centerLng });
+      }
+      if (list.length > 0) mapInstance.fitBounds(bounds);
+    } else if (window.L) {
+      Object.values(markersById).forEach((m) => mapInstance.removeLayer(m));
+      markersById = {};
+      const bounds = [];
+      list.forEach((f) => {
+        const marker = L.marker([f.latitude, f.longitude]).addTo(mapInstance);
+        marker.bindPopup(popupHtml(f));
+        markersById[f.id] = marker;
+        bounds.push([f.latitude, f.longitude]);
+      });
+      if (centerLat !== null && centerLng !== null) {
+        if (userMarker) mapInstance.removeLayer(userMarker);
+        userMarker = L.circleMarker([centerLat, centerLng], {
+          radius: 9, color: "#14213D", fillColor: "#2563EB", fillOpacity: 0.95, weight: 2
+        }).addTo(mapInstance).bindPopup("<strong>Your Location</strong>").openPopup();
+        bounds.push([centerLat, centerLng]);
+      }
+      if (bounds.length > 0) mapInstance.fitBounds(bounds, { padding: [40, 40] });
+    }
+  }
+
+  async function loadNearbyForCoords(lat, lng, areaName) {
+    setStatus(`Finding parking companies near <strong>${areaName}</strong> (${lat.toFixed(4)}, ${lng.toFixed(4)})...`, "info-subtle");
+    try {
+      const res = await fetch("/api/nearby-facilities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat, lng, area_name: areaName })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load nearby parking");
+      facilities = data.facilities;
+      renderCompanyCards(facilities);
+      renderMarkers(facilities, lat, lng);
+      setStatus(
+        `Showing <strong>${facilities.length}</strong> parking companies within 15 km of <strong>${areaName}</strong>.`,
+        "success-subtle"
+      );
+    } catch (err) {
+      setStatus(`Error: ${err.message}`, "danger-subtle");
+    }
+  }
+
+  function focusFacility(facId, lat, lng) {
+    if (!mapInstance) return;
+    if (googleMapsApiKey && window.google) {
+      mapInstance.panTo({ lat, lng });
+      mapInstance.setZoom(15);
+      const entry = markersById[facId];
+      if (entry) entry.info.open(mapInstance, entry.marker);
+    } else if (window.L && markersById[facId]) {
+      mapInstance.setView([lat, lng], 15);
+      markersById[facId].openPopup();
+    }
+  }
+
+  function initLeaflet() {
+    const center = facilities.length ? [facilities[0].latitude, facilities[0].longitude] : [28.6315, 77.2167];
+    mapInstance = L.map("parkingMap").setView(center, 14);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(mapInstance);
+    renderMarkers(facilities);
+
+    mapInstance.on("click", (e) => {
+      if (!pickMode) return;
+      pickMode = false;
+      document.getElementById("pickOnMapBtn").classList.remove("btn-primary");
+      document.getElementById("pickOnMapBtn").classList.add("btn-outline-primary");
+      loadNearbyForCoords(e.latlng.lat, e.latlng.lng, "Selected Map Point");
+    });
+  }
+
+  window.initGoogleMap = function () {
+    const center = facilities.length ? { lat: facilities[0].latitude, lng: facilities[0].longitude } : { lat: 28.6315, lng: 77.2167 };
+    mapInstance = new google.maps.Map(document.getElementById("parkingMap"), { center, zoom: 14 });
+    renderMarkers(facilities);
+    mapInstance.addListener("click", (e) => {
+      if (!pickMode) return;
+      pickMode = false;
+      document.getElementById("pickOnMapBtn").classList.remove("btn-primary");
+      document.getElementById("pickOnMapBtn").classList.add("btn-outline-primary");
+      loadNearbyForCoords(e.latLng.lat(), e.latLng.lng(), "Selected Map Point");
+    });
+  };
+
+  document.querySelectorAll(".company-card").forEach((card) => {
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("a")) return;
+      focusFacility(Number(card.dataset.id), Number(card.dataset.lat), Number(card.dataset.lng));
+    });
+  });
+
+  const searchEl = document.getElementById("companySearch");
+  const catEl = document.getElementById("categoryFilter");
+  function filterCompanies() {
+    const q = (searchEl.value || "").trim().toLowerCase();
+    const cat = catEl.value || "";
+    document.querySelectorAll(".company-card").forEach((card) => {
+      const matchText = !q || card.dataset.search.includes(q);
+      const matchCat = !cat || card.dataset.types.split(",").includes(cat);
+      card.style.display = (matchText && matchCat) ? "" : "none";
+    });
+  }
+  if (searchEl) searchEl.addEventListener("input", filterCompanies);
+  if (catEl) catEl.addEventListener("change", filterCompanies);
+
+  // Pick on Map toggle
+  const pickBtn = document.getElementById("pickOnMapBtn");
+  if (pickBtn) {
+    pickBtn.addEventListener("click", () => {
+      pickMode = !pickMode;
+      pickBtn.classList.toggle("btn-primary", pickMode);
+      pickBtn.classList.toggle("btn-outline-primary", !pickMode);
+      if (pickMode) {
+        setStatus("<strong>Pick Mode Active:</strong> Click anywhere on the map to find parking near that location.", "warning-subtle");
+      }
+    });
+  }
+
+  // Use My Location (GPS with helpful fallback message if Brave/browser blocks 127.0.0.1)
+  const locateBtn = document.getElementById("locateMeBtn");
+  if (locateBtn) {
+    locateBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        setStatus("Geolocation is not supported by your browser. Search a city/area above or click <strong>Pick on Map</strong>.", "warning-subtle");
+        return;
+      }
+      setStatus("Requesting your browser location...", "info-subtle");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => loadNearbyForCoords(pos.coords.latitude, pos.coords.longitude, "Your Location"),
+        () => {
+          setStatus(
+            "Browser blocked location access (common on <code>127.0.0.1</code> in Brave). Open via <a href='http://localhost:5050/map'>localhost:5050/map</a>, search your city/area above, or click <strong>Pick on Map</strong>.",
+            "warning-subtle"
+          );
+        },
+        { enableHighAccuracy: false, timeout: 6000 }
+      );
+    });
+  }
+
+  // Search City / Area via OpenStreetMap Nominatim
+  const areaForm = document.getElementById("areaSearchForm");
+  const areaInput = document.getElementById("areaSearchInput");
+  if (areaForm) {
+    areaForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const query = (areaInput.value || "").trim();
+      if (!query) return;
+      setStatus(`Looking up "${query}"...`, "info-subtle");
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
+        const hits = await res.json();
+        if (!hits || hits.length === 0) {
+          setStatus(`Could not find "${query}". Try a broader city/area name or click <strong>Pick on Map</strong>.`, "warning-subtle");
+          return;
+        }
+        const lat = parseFloat(hits[0].lat);
+        const lng = parseFloat(hits[0].lon);
+        const shortName = hits[0].display_name.split(",")[0];
+        await loadNearbyForCoords(lat, lng, shortName);
+      } catch (err) {
+        setStatus("Area lookup failed. Please check your internet connection or click <strong>Pick on Map</strong>.", "warning-subtle");
+      }
+    });
+  }
+</script>
+{% if google_maps_api_key %}
+  <script async defer src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_api_key }}&callback=initGoogleMap"></script>
+{% else %}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>document.addEventListener("DOMContentLoaded", initLeaflet);</script>
+{% endif %}
+{% endblock %}
